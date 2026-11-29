@@ -1,16 +1,16 @@
 'use strict';
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { findCompiler } = require('./find-compiler');
+const { findCompiler, resolveBinaryDir } = require('./find-compiler');
 const { downloadAndInstall } = require('./compiler-fetch');
 const { addToUserPath } = require('./system');
 const { wireGlobalVscode } = require('./vscode-global');
 const { isXcodeToolsInstalled, triggerXcodeToolsInstall } = require('./mac-install');
 const { PRIMARY_INSTALL_DIR } = require('./config');
 
-async function safeWire(binDir, binaryName, log) {
+async function safeWire(binDir, binaryName, log, terminalPath = false) {
   try {
-    const compilerPath = await wireGlobalVscode(binDir, binaryName);
+    const compilerPath = await wireGlobalVscode(binDir, binaryName, { terminalPath, log });
     log(`VS Code wired up globally (${compilerPath}), using ${binaryName}.`);
     return true;
   } catch (e) {
@@ -28,22 +28,50 @@ function safeAddToUserPath(dir, log) {
   }
 }
 
-async function runWindowsInstall(log) {
+// Turns download progress into (a) a live line in the progress notification and (b) a line in the
+// Output channel every 10 % (or every 25 MB when the total size is unknown) — not one line per percent.
+function makeProgressHandler(log, report) {
+  const mb = (bytes) => (bytes / 1024 / 1024).toFixed(1);
+  let nextLogPercent = 10;
+  let nextLogBytes = 25 * 1024 * 1024;
+  return ({ percent, receivedBytes, totalBytes }) => {
+    if (percent === null || percent === undefined) {
+      const text = `Downloading... ${mb(receivedBytes)} MB`;
+      report(text);
+      if (receivedBytes >= nextLogBytes) {
+        log(`  ${text}`);
+        nextLogBytes = (Math.floor(receivedBytes / (25 * 1024 * 1024)) + 1) * 25 * 1024 * 1024;
+      }
+      return;
+    }
+    const text = `Downloading... ${percent}% (${mb(receivedBytes)} MB / ${mb(totalBytes)} MB)`;
+    report(text);
+    if (percent >= nextLogPercent) {
+      log(`  ${text}`);
+      nextLogPercent = Math.floor(percent / 10) * 10 + 10;
+    }
+  };
+}
+
+async function runWindowsInstall(log, report) {
   log('Scanning your system for an existing C++ compiler...');
   const { onPath, others } = findCompiler();
   let binDir;
   let binary;
+  let knownVersion = null;
+  const compilerWasOnPath = Boolean(onPath);
 
   if (onPath) {
     binary = onPath.binary;
+    knownVersion = onPath.version;
     log(`Found: ${onPath.version}`);
-    try {
-      binDir = path.dirname(execFileSync('where', [binary], { encoding: 'utf8', timeout: 5000 }).split('\n')[0].trim());
-    } catch (e) {
-      return { ok: false, message: `Compiler detected but its location could not be resolved: ${e.message}` };
+    binDir = resolveBinaryDir(binary);
+    if (!binDir) {
+      return { ok: false, message: 'Compiler detected but its location could not be resolved.' };
     }
   } else if (others.length > 0) {
     binary = others[0].binary;
+    knownVersion = others[0].version;
     log(`Found (not on PATH yet): ${others[0].version}`);
     if (safeAddToUserPath(others[0].dir, log)) {
       log('Added to PATH.');
@@ -52,40 +80,50 @@ async function runWindowsInstall(log) {
   } else {
     binary = 'g++';
     log(`No compiler found. Installing MinGW-w64 to ${PRIMARY_INSTALL_DIR}...`);
-    log('Downloading (~260MB) — this can take a few minutes.');
+    log('Downloading (~260MB) — this can take a few minutes. The notification and this log show the progress.');
     let installedTo;
     try {
-      installedTo = await downloadAndInstall(
-        (fallbackDir) => {
+      installedTo = await downloadAndInstall({
+        onFallback: (fallbackDir) => {
           log(`C:\\ isn't writable without admin rights — using ${fallbackDir} instead.`);
         },
-        (attempt, totalAttempts, err) => {
+        onRetry: (attempt, totalAttempts, err) => {
           log(`Connection issue (${err.message}) — resuming download, attempt ${attempt + 1}/${totalAttempts}...`);
-        }
-      );
+        },
+        onExtract: (dir) => {
+          log(`Download complete. Extracting to ${dir} — this can take several minutes, please keep VS Code open...`);
+          report('Extracting the compiler — this can take several minutes...');
+        },
+        onNote: log,
+        onProgress: makeProgressHandler(log, report)
+      });
     } catch (e) {
       log(`Download failed: ${e.message}`);
       return { ok: false, message: e.message };
     }
     log(`Installed to ${installedTo}`);
     binDir = path.join(installedTo, 'bin');
-    const added = safeAddToUserPath(binDir, log);
-    if (added) {
+    if (safeAddToUserPath(binDir, log)) {
       log('Added to PATH.');
     }
   }
 
-  try {
-    const version = execFileSync(path.join(binDir, `${binary}.exe`), ['--version'], {
-      encoding: 'utf8',
-      timeout: 5000
-    }).split('\n')[0];
-    log(`Verified: ${version}`);
-  } catch (e) {
-    log('Could not verify compiler — you may need to reload VS Code.');
+  if (knownVersion) {
+    log(`Verified: ${knownVersion}`);
+  } else {
+    try {
+      const version = execFileSync(path.join(binDir, `${binary}.exe`), ['--version'], {
+        encoding: 'utf8',
+        timeout: 5000,
+        windowsHide: true
+      }).split('\n')[0];
+      log(`Verified: ${version}`);
+    } catch (e) {
+      log('Could not verify compiler — you may need to reload VS Code.');
+    }
   }
 
-  if (!(await safeWire(binDir, binary, log))) {
+  if (!(await safeWire(binDir, binary, log, !compilerWasOnPath))) {
     return { ok: false, message: 'Compiler is installed, but VS Code settings could not be updated automatically.' };
   }
 
@@ -99,11 +137,9 @@ async function runMacInstall(log) {
 
   if (onPath) {
     log(`Found: ${onPath.version} (${onPath.binary})`);
-    let binDir;
-    try {
-      binDir = path.dirname(execFileSync('which', [onPath.binary], { encoding: 'utf8', timeout: 5000 }).trim());
-    } catch (e) {
-      return { ok: false, message: `Compiler detected but its location could not be resolved: ${e.message}` };
+    const binDir = resolveBinaryDir(onPath.binary);
+    if (!binDir) {
+      return { ok: false, message: 'Compiler detected but its location could not be resolved.' };
     }
     if (!(await safeWire(binDir, onPath.binary, log))) {
       return { ok: false, message: 'Compiler found, but VS Code settings could not be updated automatically.' };
@@ -145,11 +181,9 @@ async function runLinuxInstall(log) {
 
   if (onPath) {
     log(`Found: ${onPath.version} (${onPath.binary})`);
-    let binDir;
-    try {
-      binDir = path.dirname(execFileSync('which', [onPath.binary], { encoding: 'utf8', timeout: 5000 }).trim());
-    } catch (e) {
-      return { ok: false, message: `Compiler detected but its location could not be resolved: ${e.message}` };
+    const binDir = resolveBinaryDir(onPath.binary);
+    if (!binDir) {
+      return { ok: false, message: 'Compiler detected but its location could not be resolved.' };
     }
     if (!(await safeWire(binDir, onPath.binary, log))) {
       return { ok: false, message: 'Compiler found, but VS Code settings could not be updated automatically.' };
@@ -177,8 +211,9 @@ async function runLinuxInstall(log) {
   return { ok: false, message: 'No compiler found — install one via your package manager, then run Setup again' };
 }
 
-async function runInstall(log = () => {}) {
-  if (process.platform === 'win32') return runWindowsInstall(log);
+// `report(text)` updates the progress notification only (used for the live download percentage).
+async function runInstall(log = () => {}, report = () => {}) {
+  if (process.platform === 'win32') return runWindowsInstall(log, report);
   if (process.platform === 'darwin') return runMacInstall(log);
   if (process.platform === 'linux') return runLinuxInstall(log);
 
@@ -186,4 +221,4 @@ async function runInstall(log = () => {}) {
   return { ok: false, message: 'Unsupported platform for automatic install' };
 }
 
-module.exports = { runInstall };
+module.exports = { runInstall, makeProgressHandler };
