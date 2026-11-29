@@ -43,8 +43,6 @@ function removeQuietly(file) {
   }
 }
 
-// HEAD request: the final status code and (from the last response after redirects) the file size.
-// Never rejects — a failed or timed-out probe is reported as { status: null } and treated as "unknown".
 function probeUrl(url, agent, redirectsLeft = 5) {
   return new Promise((resolve) => {
     let settled = false;
@@ -86,8 +84,6 @@ function checkUrlStatus(url, agent, redirectsLeft = 5) {
   return probeUrl(url, agent, redirectsLeft).then((result) => result.status);
 }
 
-// `onProgress({ percent, receivedBytes, totalBytes })` is called whenever the percentage changes
-// (or every ~4 MB when the server does not announce a size, then `percent` is null).
 function download(url, destPath, agent, onProgress) {
   return new Promise((resolve, reject) => {
     let existingBytes = 0;
@@ -153,8 +149,6 @@ function download(url, destPath, agent, onProgress) {
             totalBytes = parseInt(res.headers['content-length'] || '0', 10);
             file = fs.createWriteStream(destPath, { flags: 'w' });
           } else if (res.statusCode === 416 && resumeFrom > 0) {
-            // The partial file is not usable (already complete, or bigger than the real file): start over.
-            // If the delete fails the fresh request below truncates the file anyway.
             res.resume();
             fs.unlink(destPath, () => request(url, 0, 5));
             return;
@@ -253,8 +247,6 @@ function cleanPsError(stderr) {
   );
 }
 
-// Runs a PowerShell script (values are passed through environment variables, so paths and URLs
-// never need quoting). Rejects with a readable message on a non-zero exit, a signal, or a timeout.
 function runPowerShell(script, extraEnv, { timeoutMs, timeoutMessage }) {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -304,11 +296,6 @@ function runPowerShell(script, extraEnv, { timeoutMs, timeoutMessage }) {
   });
 }
 
-// Last resort for locked-down networks: let Windows itself do the download. .NET's WebClient follows the
-// system proxy settings (including auto-config scripts), signs in to corporate proxies with the current
-// Windows account, and trusts certificates from the Windows store (needed behind TLS-inspecting proxies).
-// It cannot resume, so it writes to a separate file: a partial download from the normal route is kept
-// (and resumed next time) if this route fails too. Progress is reported in MB by watching that file grow.
 async function downloadViaPowerShell(url, destPath, onProgress) {
   const staging = `${destPath}.winnet`;
   removeQuietly(staging);
@@ -361,8 +348,6 @@ async function downloadViaPowerShell(url, destPath, onProgress) {
   }
 }
 
-// A zip ends with an "end of central directory" record (PK\5\6). A download that was cut off
-// has no such record, whatever its first bytes look like.
 function hasZipEndRecord(fd, size) {
   const len = Math.min(size, 22 + 65535);
   if (len < 22) return false;
@@ -387,8 +372,6 @@ function integrityError(message, reason) {
   return err;
 }
 
-// `expectedSize` may be 0/unknown (e.g. after the Windows download route): the zip's own structure
-// is checked in every case, so a truncated file can never slip through.
 function verifyZipIntegrity(filePath, expectedSize) {
   const actualSize = fs.statSync(filePath).size;
   if (expectedSize && actualSize < expectedSize) {
@@ -476,8 +459,6 @@ function flattenIfNested(destDir) {
   }
 }
 
-// Writable means: the folder can be created/written AND an existing compiler in it is not locked
-// by a running process (a debug session, a terminal) — otherwise the extraction would fail halfway.
 function canWriteTo(dir, exeName = COMPILER_EXE) {
   try {
     fs.mkdirSync(dir, { recursive: true });
@@ -505,8 +486,6 @@ function isInstallComplete(dir, exeName = COMPILER_EXE) {
   return fs.existsSync(path.join(dir, 'bin', exeName)) && !fs.existsSync(path.join(dir, INCOMPLETE_MARKER));
 }
 
-// Downloads one release (direct route, then Windows' own network route) and checks it is a whole zip.
-// Throws an error with `permanent: true` when the server says the link is gone (404/410).
 async function fetchZip(url, tmp, { agent, onRetry, onProgress, note, expectedSize }) {
   let totalBytes = 0;
   try {
@@ -533,8 +512,6 @@ async function fetchZip(url, tmp, { agent, onRetry, onProgress, note, expectedSi
     }
   }
 
-  // Two independent sources for the real size (the download's own headers and the HEAD request). If they
-  // disagree, the larger one is the truth: a response that was cut short can only ever report too little.
   let expected = Math.max(totalBytes, expectedSize);
   try {
     verifyZipIntegrity(tmp, expected);
@@ -554,8 +531,6 @@ async function fetchZip(url, tmp, { agent, onRetry, onProgress, note, expectedSi
   return { expectedSize: expected };
 }
 
-// `hooks`: onFallback(dir), onRetry(attempt, total, err), onExtract(dir), onNote(text), onProgress(info).
-// `options` exists for tests (urls, folders, lock, proxy); the defaults are the real configuration.
 async function downloadAndInstall(hooks = {}, options = {}) {
   const { onFallback, onRetry, onExtract, onNote, onProgress } = hooks;
   const note = typeof onNote === 'function' ? onNote : () => {};
