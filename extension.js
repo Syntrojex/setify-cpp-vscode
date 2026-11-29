@@ -3,6 +3,7 @@ const vscode = require('vscode');
 const { findOnPath } = require('./src/find-compiler');
 const { isGloballyWired } = require('./src/vscode-global');
 const { runInstall } = require('./src/install-flow');
+const { isXcodeToolsInstalled } = require('./src/mac-install');
 
 let outputChannel;
 let isSettingUp = false;
@@ -29,10 +30,14 @@ async function setupWithProgress(silent = false) {
           cancellable: false
         },
         async (progress) => {
-          result = await runInstall((msg) => {
-            log(msg);
-            progress.report({ message: msg });
-          });
+          result = await runInstall(
+            (msg) => {
+              log(msg);
+              progress.report({ message: msg });
+            },
+            // live download percentage: updates the notification only, the Output channel gets a line every 10 %
+            (msg) => progress.report({ message: msg })
+          );
 
           if (result.ok) {
             vscode.window.showInformationMessage(
@@ -75,8 +80,12 @@ function startXcodeWatcher() {
       );
       return;
     }
-    if (findOnPath()) {
-      await setupWithProgress(true);
+    if (isXcodeToolsInstalled() && findOnPath()) {
+      try {
+        await setupWithProgress(true);
+      } catch (e) {
+        log(`Setup failed unexpectedly: ${e.message}`);
+      }
     }
   }, 20000);
 }
@@ -96,7 +105,10 @@ function activate(context) {
   context.subscriptions.push(vscode.commands.registerCommand('setify-cpp.setup', () => setupWithProgress(false)));
 
   if (!findOnPath() || !isGloballyWired()) {
-    setupWithProgress(false);
+    setupWithProgress(false).catch((e) => {
+      log(`Setup failed unexpectedly: ${e.message}`);
+      vscode.window.showWarningMessage(`Setify C++: setup failed unexpectedly — ${e.message}`);
+    });
   }
 }
 
