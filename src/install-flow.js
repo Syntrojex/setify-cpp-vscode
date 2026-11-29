@@ -28,8 +28,6 @@ function safeAddToUserPath(dir, log) {
   }
 }
 
-// Turns download progress into (a) a live line in the progress notification and (b) a line in the
-// Output channel every 10 % (or every 25 MB when the total size is unknown) — not one line per percent.
 function makeProgressHandler(log, report) {
   const mb = (bytes) => (bytes / 1024 / 1024).toFixed(1);
   let nextLogPercent = 10;
@@ -211,7 +209,6 @@ async function runLinuxInstall(log) {
   return { ok: false, message: 'No compiler found — install one via your package manager, then run Setup again' };
 }
 
-// `report(text)` updates the progress notification only (used for the live download percentage).
 async function runInstall(log = () => {}, report = () => {}) {
   if (process.platform === 'win32') return runWindowsInstall(log, report);
   if (process.platform === 'darwin') return runMacInstall(log);
