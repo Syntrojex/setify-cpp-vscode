@@ -6,8 +6,6 @@ const tls = require('tls');
 
 const CONNECT_TIMEOUT_MS = 30000;
 
-// A raw "%" in a password (e.g. "pa%ss") is not valid percent-encoding and makes
-// decodeURIComponent throw. Use the text as typed instead of crashing.
 function safeDecode(text) {
   try {
     return decodeURIComponent(text);
@@ -16,8 +14,6 @@ function safeDecode(text) {
   }
 }
 
-// Accepts "host:port", "http://host:port" or "http://user:pass@host:port".
-// Only plain HTTP proxies (the common kind) are supported; SOCKS / HTTPS proxies return null.
 function parseProxyUrl(raw) {
   if (!raw || typeof raw !== 'string') return null;
   let text = raw.trim();
@@ -59,8 +55,6 @@ function redactProxy(raw) {
   return String(raw).replace(/\/\/[^/@\s]*@/, '//***@');
 }
 
-// VS Code's own "http.proxy" setting wins, then the usual environment variables.
-// Never throws. `report` (optional) is told when a proxy is configured but cannot be used.
 function getProxy(targetHost, report) {
   try {
     if (targetHost && isBypassed(targetHost)) return null;
