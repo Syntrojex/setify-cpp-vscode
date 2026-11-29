@@ -31,7 +31,6 @@ function findOnPath() {
   return null;
 }
 
-// A folder Setify itself was still extracting into (see INCOMPLETE_MARKER) is not a compiler yet.
 function isIncompleteInstall(binDir) {
   try {
     return fs.existsSync(path.join(path.dirname(binDir), INCOMPLETE_MARKER));
@@ -72,8 +71,6 @@ function findCompiler() {
   return { onPath, others };
 }
 
-// Folder a command on PATH lives in, or null. Uses `where` (Windows) / `which` (macOS, Linux) and,
-// if that tool is missing or fails (minimal Linux images often have no `which`), walks PATH itself.
 function resolveBinaryDir(binary) {
   const isWin = process.platform === 'win32';
   try {
