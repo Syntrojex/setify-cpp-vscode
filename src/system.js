@@ -5,8 +5,6 @@ function firstLine(text) {
   return String(text || '').trim().split(/\r?\n/)[0];
 }
 
-// Runs a short PowerShell command without flashing a console window, and keeps
-// PowerShell's own error text (execution policy, access denied, ...) in the message.
 function runPowerShell(command, timeout) {
   try {
     return execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
