@@ -6,8 +6,6 @@ const crypto = require('crypto');
 
 const DEFAULT_LOCK_PATH = path.join(os.tmpdir(), 'setify-cpp-install.lock');
 
-// True unless we can prove the process is gone. Unknown/invalid pids count as alive,
-// so the (heartbeat based) age check stays the only judge in that case.
 function isProcessAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return true;
   try {
@@ -18,13 +16,6 @@ function isProcessAlive(pid) {
   }
 }
 
-// Cross-window install lock (a small file in the temp folder).
-//
-// While a window holds the lock it "touches" the file every few seconds (a heartbeat).
-// A lock is only treated as abandoned when its owner process no longer exists, or when
-// the heartbeat has stopped for `staleMs`. So:
-//   - a crashed or killed VS Code is recovered within seconds (dead pid) or ~90 s (worst case),
-//   - a genuinely slow install is never "stolen", however long the download takes.
 class InstallLock {
   constructor(options = {}) {
     this.path = options.path || DEFAULT_LOCK_PATH;
