@@ -27,7 +27,6 @@ function setUserPath(newPath) {
   runPowerShell(`[Environment]::SetEnvironmentVariable('Path', '${newPath.replace(/'/g, "''")}', 'User')`, 8000);
 }
 
-// "C:\Tools\bin", "c:\tools\bin\" and "\"C:\Tools\bin\"" are the same folder.
 function normalizePathEntry(entry) {
   return String(entry)
     .trim()

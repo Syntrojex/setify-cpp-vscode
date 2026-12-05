@@ -14,13 +14,11 @@ const {
 const { getProxy, TunnelAgent } = require('./proxy');
 const { InstallLock } = require('./lock');
 
-// Errors that mean "this route does not work at all" — retrying the same route is pointless.
 const NO_RETRY_CODES = new Set(['ENOTFOUND', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN']);
 
-// Expand-Archive has to write ~12,000 files (~1 GB); a slow disk plus antivirus can take a long time.
 const EXTRACT_TIMEOUT_MS = 30 * 60 * 1000;
 const POWERSHELL_DOWNLOAD_TIMEOUT_MS = 40 * 60 * 1000;
-// A second window waits this long for the first one (which keeps its lock alive while it works).
+
 const LOCK_WAIT_MAX_MS = 45 * 60 * 1000;
 const COMPILER_EXE = 'g++.exe';
 
@@ -219,7 +217,6 @@ async function downloadWithRetries(url, destPath, attempts = 3, onRetry, agent, 
   throw lastError;
 }
 
-// PowerShell reports errors as plain text, or (with -EncodedCommand) sometimes as a CLIXML blob.
 function cleanPsError(stderr) {
   const text = String(stderr || '');
   if (/CLIXML/.test(text)) {
@@ -481,7 +478,6 @@ function canWriteTo(dir, exeName = COMPILER_EXE) {
   return true;
 }
 
-// A finished install: the compiler exists and the "still extracting" marker is gone.
 function isInstallComplete(dir, exeName = COMPILER_EXE) {
   return fs.existsSync(path.join(dir, 'bin', exeName)) && !fs.existsSync(path.join(dir, INCOMPLETE_MARKER));
 }

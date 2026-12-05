@@ -48,7 +48,6 @@ class InstallLock {
     return false;
   }
 
-  // Returns true if this instance now holds the lock.
   tryAcquire() {
     const token = `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -71,7 +70,6 @@ class InstallLock {
       }
       if (!this._isStale(info, stat.mtimeMs)) return false;
 
-      // Abandoned. Re-read first so we never delete a lock somebody created a moment ago.
       const again = this._readInfo();
       if (!again || (info && again.token !== info.token)) continue;
       try {
@@ -121,7 +119,6 @@ class InstallLock {
     this.token = null;
   }
 
-  // Polls until the lock is ours (true) or `maxWaitMs` passes (false).
   async waitAndAcquire({ maxWaitMs = 45 * 60 * 1000, pollMs = 2000, onWait } = {}) {
     const start = Date.now();
     let notified = false;

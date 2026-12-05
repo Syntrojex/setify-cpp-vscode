@@ -209,6 +209,7 @@ async function runLinuxInstall(log) {
   return { ok: false, message: 'No compiler found — install one via your package manager, then run Setup again' };
 }
 
+// `report(text)` updates the progress notification only (used for the live download percentage).
 async function runInstall(log = () => {}, report = () => {}) {
   if (process.platform === 'win32') return runWindowsInstall(log, report);
   if (process.platform === 'darwin') return runMacInstall(log);

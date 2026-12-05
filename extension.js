@@ -1,7 +1,7 @@
 'use strict';
 const vscode = require('vscode');
 const { findOnPath } = require('./src/find-compiler');
-const { isGloballyWired } = require('./src/vscode-global');
+const { isGloballyWired, repairTerminalPathOrder } = require('./src/vscode-global');
 const { runInstall } = require('./src/install-flow');
 const { isXcodeToolsInstalled } = require('./src/mac-install');
 
@@ -103,6 +103,8 @@ function activate(context) {
   context.subscriptions.push({ dispose: stopXcodeWatcher });
 
   context.subscriptions.push(vscode.commands.registerCommand('setify-cpp.setup', () => setupWithProgress(false)));
+
+  repairTerminalPathOrder(log);
 
   if (!findOnPath() || !isGloballyWired()) {
     setupWithProgress(false).catch((e) => {

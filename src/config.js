@@ -10,7 +10,6 @@ const MINGW_ZIP_URL_FALLBACK =
 
 const PRIMARY_INSTALL_DIR = 'C:\\mingw64';
 const FALLBACK_INSTALL_DIR = 'C:\\Users\\Public\\mingw64';
-
 const INCOMPLETE_MARKER = '.setify-incomplete';
 
 function zipTmpPathFor(url) {

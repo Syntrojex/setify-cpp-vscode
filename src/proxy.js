@@ -35,7 +35,6 @@ function parseProxyUrl(raw) {
   };
 }
 
-// NO_PROXY / no_proxy support (environment variables only).
 function isBypassed(host) {
   const list = process.env.NO_PROXY || process.env.no_proxy || '';
   const lowerHost = host.toLowerCase();
@@ -50,7 +49,6 @@ function isBypassed(host) {
     });
 }
 
-// Hides "user:password@" before a proxy address is shown in a message.
 function redactProxy(raw) {
   return String(raw).replace(/\/\/[^/@\s]*@/, '//***@');
 }
@@ -83,7 +81,6 @@ function getProxy(targetHost, report) {
   }
 }
 
-// An https.Agent that reaches the target through an HTTP proxy using CONNECT.
 class TunnelAgent extends https.Agent {
   constructor(proxy) {
     super({ keepAlive: false });

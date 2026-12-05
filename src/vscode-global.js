@@ -35,7 +35,6 @@ function isValidIntelliSenseMode(v) {
   return Boolean(parsed) && parsed.os === currentOsPrefix();
 }
 
-// "x86_64-w64-mingw32", "aarch64-linux-gnu", "arm64-apple-darwin23.2.0", "i686-w64-mingw32" ...
 function archFromTriple(triple) {
   const t = String(triple || '').trim().toLowerCase();
   if (/^(x86_64|amd64|x64)/.test(t)) return 'x64';
@@ -85,20 +84,45 @@ async function ensureTerminalPath(binDir, target, log) {
   const pathKey = Object.keys(current).find((k) => k.toLowerCase() === 'path') || 'PATH';
   const existing = typeof current[pathKey] === 'string' ? current[pathKey] : null;
   const norm = (p) => p.trim().replace(/[\\/]+$/, '').toLowerCase();
+  const first = `${dir};\${env:PATH}`;
 
-  // Older Setify versions put the folder FIRST ("<dir>;${env:PATH}"). Move that exact value to the end.
-  if (existing !== null && existing === `${dir};\${env:PATH}`) {
-    await config.update(key, { ...current, [pathKey]: `\${env:PATH};${dir}` }, target);
+  if (existing !== null && existing === `\${env:PATH};${dir}`) {
+    await config.update(key, { ...current, [pathKey]: first }, target);
+    if (typeof log === 'function') log('Moved the compiler folder to the front of VS Code\'s terminal PATH — open a new terminal.');
     return;
   }
 
   const alreadyThere = (existing || '').split(';').some((p) => p.trim() && norm(p) === dir.toLowerCase());
   if (alreadyThere) return;
 
-  const newValue = existing ? `${existing.replace(/[;\s]+$/, '')};${dir}` : `\${env:PATH};${dir}`;
+  const newValue = existing ? `${dir};${existing.replace(/^[;\s]+/, '')}` : first;
   await config.update(key, { ...current, [pathKey]: newValue }, target);
   if (typeof log === 'function') {
     log('Added the compiler folder to VS Code\'s terminal PATH — open a new terminal to use g++ there right away.');
+  }
+}
+
+async function repairTerminalPathOrder(log) {
+  if (process.platform !== 'win32') return false;
+  try {
+    const key = 'terminal.integrated.env.windows';
+    const config = vscode.workspace.getConfiguration();
+    const inspected = config.inspect(key);
+    const current = inspected && inspected.globalValue && typeof inspected.globalValue === 'object' ? inspected.globalValue : null;
+    if (!current) return false;
+
+    const pathKey = Object.keys(current).find((k) => k.toLowerCase() === 'path');
+    const value = pathKey && typeof current[pathKey] === 'string' ? current[pathKey] : null;
+    const match = value ? /^\$\{env:PATH\};(.+)$/.exec(value) : null;
+    if (!match || match[1].includes(';') || !fs.existsSync(path.join(match[1], 'g++.exe'))) return false;
+
+    await config.update(key, { ...current, [pathKey]: `${match[1]};\${env:PATH}` }, vscode.ConfigurationTarget.Global);
+    if (typeof log === 'function') {
+      log('Moved the compiler folder to the front of VS Code\'s terminal PATH (its runtime DLLs must be found first) — open a new terminal.');
+    }
+    return true;
+  } catch (e) {
+    return false;
   }
 }
 
@@ -174,6 +198,7 @@ function isGloballyWired() {
 
 module.exports = {
   wireGlobalVscode,
+  repairTerminalPathOrder,
   isGloballyWired,
   intelliSenseModeFor,
   isValidIntelliSenseMode,
